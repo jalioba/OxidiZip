@@ -1,0 +1,15 @@
+[package]
+name = "oxidizip"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.92"
+license = "MIT"
+description = "Archive manager in Rust and GTK4 without libadwaita or KDE/GNOME libraries"
+repository = "https://github.com/jalioba/OxidiZip"
+
+[dependencies]
+encoding_rs = "0.8.44"
+gtk4 = { version = "0.11", features = ["v4_12"] }
+rustix = { version = "1", features = ["fs", "process"] }
+tempfile = "3.27.0"
+thiserror = "2.0.24"

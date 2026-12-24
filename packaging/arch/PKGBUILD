@@ -1,0 +1,39 @@
+# Maintainer: Karagaev Miras (https://github.com/jalioba)
+pkgname=oxidizip
+pkgver=1.0.0
+pkgrel=1
+pkgdesc='Archive manager in Rust and GTK4 without libadwaita or KDE/GNOME libraries'
+arch=('x86_64')
+url='https://github.com/jalioba/OxidiZip'
+license=('MIT')
+depends=('gtk4' '7zip' 'libarchive' 'glibc' 'glib2' 'libgcc' 'pango')
+makedepends=('cargo')
+checkdepends=('python')
+options=('!debug' '!lto')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+# Контрольную сумму тега нельзя узнать до его публикации.
+sha256sums=('SKIP')
+
+prepare() {
+    cd "OxidiZip-$pkgver"
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+    cd "OxidiZip-$pkgver"
+    cargo build --frozen --release
+}
+
+check() {
+    cd "OxidiZip-$pkgver"
+    cargo test --frozen
+}
+
+package() {
+    cd "OxidiZip-$pkgver"
+    install -Dm755 target/release/oxidizip "$pkgdir/usr/bin/oxidizip"
+    install -Dm644 data/io.github.oxidizip.desktop \
+        "$pkgdir/usr/share/applications/io.github.oxidizip.desktop"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

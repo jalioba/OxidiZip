@@ -1,0 +1,97 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  # Ручной запуск собирает и тестирует всё, но ничего не публикует.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  arch:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Install build dependencies
+        run: pacman -Syu --noconfirm git cargo gtk4 7zip libarchive python
+      - uses: actions/checkout@v4
+      - name: Check versions match the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          grep -qx "version = \"$version\"" Cargo.toml
+          grep -qx "pkgver=$version" packaging/arch/PKGBUILD
+      - name: Build package and repository
+        run: |
+          # makepkg отказывается работать от root.
+          useradd -m builder
+          install -d -o builder /tmp/build /tmp/out
+          cp packaging/arch/PKGBUILD /tmp/build/
+          # Исходники берём из этого checkout: тот же коммит, и работает без тега.
+          version=$(sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD)
+          git config --global --add safe.directory "$PWD"
+          git archive --prefix="OxidiZip-$version/" -o "/tmp/build/oxidizip-$version.tar.gz" HEAD
+          cd /tmp/build
+          sudo -u builder env PKGDEST=/tmp/out makepkg --noconfirm
+          cd /tmp/out
+          sudo -u builder repo-add oxidizip.db.tar.gz ./*.pkg.tar.zst
+          # В релиз нужны настоящие файлы, а не ссылки.
+          for f in oxidizip.db oxidizip.files; do
+            cp --remove-destination "$f.tar.gz" "$f"
+          done
+          rm -f ./*.tar.gz ./*.old
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch
+          path: /tmp/out/*
+          if-no-files-found: error
+
+  generic:
+    # Старый glibc (2.39), чтобы бинарник работал не только на свежих дистрибутивах.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev 7zip libarchive-tools
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      # Тесты и здесь: версия 7z в дистрибутивах старее, чем в Arch.
+      - run: cargo test --locked
+      - run: cargo build --locked --release
+      - name: Pack
+        run: |
+          mkdir pack out
+          cp target/release/oxidizip data/io.github.oxidizip.desktop LICENSE pack/
+          tar -czf out/oxidizip-x86_64-linux.tar.gz -C pack .
+          cd out
+          sha256sum oxidizip-x86_64-linux.tar.gz > oxidizip-x86_64-linux.tar.gz.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: generic
+          path: out/*
+          if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [arch, generic]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Черновик, затем публикация: latest не укажет на неполный релиз.
+          gh release create "$GITHUB_REF_NAME" assets/* --repo "$GITHUB_REPOSITORY" \
+            --draft --verify-tag --generate-notes \
+            --title "OxidiZip ${GITHUB_REF_NAME%.0}"
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest

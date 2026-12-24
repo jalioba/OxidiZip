@@ -251,7 +251,10 @@ fn corrupt_compressed_tar_is_detected() {
     let middle = data.len() / 2;
     data[middle] ^= 0xff;
     fs::write(root.join("c.tar.gz"), data).unwrap();
-    let archive = open(&root.join("c.tar.gz"), None).unwrap();
+    // Смотря куда попал байт, повреждение видно уже при открытии — это тоже обнаружение.
+    let Ok(archive) = open(&root.join("c.tar.gz"), None) else {
+        return;
+    };
     assert!(archive.test(&Options::default(), &Ctx::default()).is_err());
     let dest = root.join("out");
     assert!(extract(&archive, &[], &dest, None).is_err());
